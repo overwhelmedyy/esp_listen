@@ -69,9 +69,11 @@ object AudioEngine {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
 
-    fun load(uri: Uri, name: String, startMs: Int) = ui {
+    /** autoplay = false：打开 app 时恢复上次的集数和位置，只准备好、不自动播放 */
+    fun load(uri: Uri, name: String, startMs: Int, autoplay: Boolean = true) = ui {
         releasePlayer()
         currentName = name
+        saveSession(name, startMs)
         val p = MediaPlayer()
         mp = p
         try {
@@ -84,11 +86,17 @@ object AudioEngine {
             p.setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK)
             p.setOnPreparedListener {
                 prepared = true
-                if (startMs > 0) seekTo(startMs)
-                play()
+                if (autoplay) {
+                    if (startMs > 0) seekTo(startMs)
+                    play()
+                } else {
+                    if (startMs > 0) try { p.seekTo(startMs.toLong(), MediaPlayer.SEEK_CLOSEST) } catch (_: Exception) {}
+                    main.post { listener?.invoke("state") }      // 不弹通知栏，等真正播放时再出现
+                }
             }
             p.isLooping = mode == "one"
             p.setOnCompletionListener {
+                saveSession(name, 0)
                 notifyChange("completed")
                 if (mode == "list") playNext()
             }
@@ -113,14 +121,35 @@ object AudioEngine {
             p.start()
             applySpeed()
         } catch (_: IllegalStateException) {}
+        main.removeCallbacks(sessionTicker); main.postDelayed(sessionTicker, 5000)
         notifyChange("state")
     }
 
     fun pause() = ui {
         val p = mp ?: return@ui
         if (prepared && p.isPlaying) p.pause()
+        saveSession()
         notifyChange("state")
     }
+
+    // ---- 记住上次播放的集数和位置（app 被关掉、进程被杀后再打开也能恢复） ----
+    private val prefs by lazy { app.getSharedPreferences("session", Context.MODE_PRIVATE) }
+    private val sessionTicker = object : Runnable {
+        override fun run() {
+            if (isPlaying()) { saveSession(); main.postDelayed(this, 5000) }
+        }
+    }
+    fun saveSession(name: String? = currentName, pos: Int? = null) {
+        if (!::app.isInitialized || name == null) return
+        val p = pos ?: (if (prepared) position() else return)
+        prefs.edit().putString("name", name).putInt("pos", p).apply()
+    }
+    fun lastSession(): String = JSONObject().apply {
+        if (::app.isInitialized) {
+            put("name", prefs.getString("name", "") ?: "")
+            put("pos", prefs.getInt("pos", 0))
+        }
+    }.toString()
 
     fun toggle() = ui { if (isPlaying()) pause() else play() }
 

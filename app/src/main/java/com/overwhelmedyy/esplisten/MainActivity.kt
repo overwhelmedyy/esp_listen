@@ -236,6 +236,15 @@ class MainActivity : ComponentActivity() {
             AudioEngine.load(uri, name, startMs)
         }
 
+        /** 只准备好音频、停在指定位置，不自动播放（打开 app 时恢复上次进度用） */
+        @JavascriptInterface
+        fun open(name: String, startMs: Int) {
+            val uri = audioFiles[name] ?: return
+            AudioEngine.load(uri, name, startMs, autoplay = false)
+        }
+
+        @JavascriptInterface fun lastSession(): String = AudioEngine.lastSession()
+
         @JavascriptInterface fun play() = AudioEngine.play()
         @JavascriptInterface fun pause() = AudioEngine.pause()
         @JavascriptInterface fun toggle() = AudioEngine.toggle()
@@ -273,6 +282,11 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         web.saveState(outState)
+    }
+
+    override fun onStop() {
+        AudioEngine.saveSession()          // 切到后台 / 关掉 app 时记下当前位置
+        super.onStop()
     }
 
     override fun onDestroy() {

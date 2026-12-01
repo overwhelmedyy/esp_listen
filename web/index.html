@@ -248,6 +248,8 @@ const player = native ? {
   pick() { Android.pickFolder(); },
   list() { try { return JSON.parse(Android.listAudio() || '[]'); } catch { return []; } },
   load(file, startMs) { Android.load(file, Math.round(startMs)); },
+  open(file, startMs) { if (Android.open) Android.open(file, Math.round(startMs)); else Android.load(file, Math.round(startMs)); },
+  session() { try { return Android.lastSession ? JSON.parse(Android.lastSession()) : null; } catch { return null; } },
   toggle() { Android.toggle(); },
   play() { Android.play(); },
   pause() { Android.pause(); },
@@ -274,14 +276,16 @@ const player = native ? {
     pick() { $('dirInput').click(); },
     setFiles(fs) { files = fs; },
     list() { return files.map(f => ({ name: f.name })); },
-    load(entry, startMs) {
+    load(entry, startMs, autoplay = true) {
       const f = files.find(x => x.name === entry);
       if (!f) return;
       cur = entry;
       if (au.src) URL.revokeObjectURL(au.src);
       au.src = URL.createObjectURL(f);
-      au.addEventListener('loadedmetadata', () => { au.currentTime = startMs / 1000; au.play().catch(() => {}); }, { once: true });
+      au.addEventListener('loadedmetadata', () => { au.currentTime = startMs / 1000; if (autoplay) au.play().catch(() => {}); }, { once: true });
     },
+    open(entry, startMs) { obj.load(entry, startMs, false); },
+    session() { return null; },
     toggle() { au.paused ? au.play().catch(() => {}) : au.pause(); },
     play() { au.play().catch(() => {}); },
     pause() { au.pause(); },
@@ -320,6 +324,7 @@ function refreshAudio() {
   $('pickBtn').textContent = n ? '更换文件夹' : '选择音频文件夹';
   renderList();
   syncQueue();
+  restoreAudioIfNeeded();
 }
 
 /* ======================================================================
@@ -383,7 +388,7 @@ function setAlign(n, arr) {
 /* ======================================================================
  * 播放页：渲染文本
  * ==================================================================== */
-async function openEpisode(e) {
+async function openEpisode(e, opts = {}) {
   const file = e.yt && audioByYt[e.yt];
   const sameAsPlaying = current && current.n === e.n;
   if (current && !sameAsPlaying) saveProgress(false);
@@ -394,10 +399,11 @@ async function openEpisode(e) {
   if (!sameAsPlaying) {
     if (file) {
       const p = store.get('progress', {})[e.n];
-      const start = p && !p.done ? Math.max(0, p.pos - 2000) : 0;
-      player.load(file, start);
+      const pos = opts.startMs != null ? opts.startMs : (p && !p.done ? p.pos : 0);
+      const start = Math.max(0, pos - 2000);                       // 回退 2 秒接着听
+      if (opts.restore) player.open(file, start); else player.load(file, start);
       player.speed(store.get('speed', 1));
-    } else {
+    } else if (!opts.restore) {
       toast('这一集没有找到音频文件');
     }
     store.set('last', e.n);
@@ -772,7 +778,7 @@ function renderHelp() {
     "«10' ‹5' 5'› 10'»：后退 / 前进 10 秒、5 秒；中间是播放 / 暂停",
     '下面一排是倍速，点一下切换；进度条可以拖动',
     '锁屏或切到别的 App 继续播放，通知栏和耳机线控可以控制',
-    '每集会记住播放进度和文本滚动位置',
+    '每集会记住播放进度和文本滚动位置；关掉再打开 app 会回到上次那一集、停在上次的位置（不自动播放）',
   ]);
   h += sec('时间轴', [
     '除第 142 集外，所有有逐字稿的集都内置了时间轴（由 YouTube 字幕生成），打开就能高亮当前句、点 ▶ 从某句播放',
@@ -1103,6 +1109,29 @@ function toast(t, ms = 1500) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), ms);
 }
 
+/* ---------- 打开 app 时回到上次播放的那一集和位置（不自动播放） ---------- */
+function restoreLast() {
+  let e = null, pos = null;
+  const sess = player.session();              // 原生播放器记下的（锁屏、后台播放时也会更新）
+  if (sess && sess.name) {
+    const m = sess.name.match(/\[([A-Za-z0-9_-]{11})\]/);
+    e = m && EPISODES.find(x => x.yt === m[1]);
+    if (e) pos = sess.pos;
+  }
+  if (!e) { const n = store.get('last'); e = n != null && EPISODES.find(x => x.n === n); }
+  if (!e) return;
+  if (pos == null) { const p = store.get('progress', {})[e.n]; pos = p && !p.done ? p.pos : 0; }
+  openEpisode(e, { restore: true, startMs: pos });
+}
+// 浏览器版：选好音频文件夹后，把恢复的那一集准备好
+function restoreAudioIfNeeded() {
+  if (native || !current || st.dur) return;
+  const file = current.yt && audioByYt[current.yt];
+  if (!file) return;
+  const p = store.get('progress', {})[current.n];
+  player.open(file, Math.max(0, (p && !p.done ? p.pos : 0) - 2000));
+}
+
 /* ======================================================================
  * 启动
  * ==================================================================== */
@@ -1122,8 +1151,9 @@ function toast(t, ms = 1500) {
   if (native && s && s.name) {
     const m = s.name.match(/\[([A-Za-z0-9_-]{11})\]/);
     const e = m && EPISODES.find(x => x.yt === m[1]);
-    if (e) { current = e; st = s; updateMini(); }
+    if (e) { current = e; st = s; updateMini(); openEpisode(e); }      // 进程还在（比如后台播放中）：直接回到播放页
   }
+  if (!current) restoreLast();
 })();
 </script>
 </body>

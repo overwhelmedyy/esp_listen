@@ -65,10 +65,17 @@ jobs:
           cp app/build/outputs/apk/plain/release/app-plain-release.apk "out/esp_listen-v1.0.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/study/release/app-study-release.apk "out/esp_listen_study-v1.0.${{ github.run_number }}.apk"
 
+      - name: Build single-file HTML versions
+        run: |
+          python3 tools/build_single_html.py plain "out/esp_listen-v1.0.${{ github.run_number }}.html"
+          python3 tools/build_single_html.py study "out/esp_listen_study-v1.0.${{ github.run_number }}.html"
+
       - uses: actions/upload-artifact@v4
         with:
           name: esp_listen-v1.0.${{ github.run_number }}
-          path: out/*.apk
+          path: |
+            out/*.apk
+            out/*.html
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
@@ -80,6 +87,9 @@ jobs:
             自动编译自 ${{ github.sha }}。
             - esp_listen-….apk：西语听力（原版，只有音频 + 双语文本）
             - esp_listen_study-….apk：西语听力·注释（点词注释、性数颜色、手动对齐）
-            两个可以同时安装；新版本直接覆盖安装，收听进度会保留。
-          files: out/*.apk
+            - esp_listen….html / esp_listen_study….html：对应的网页版，下载后用电脑或手机浏览器直接打开（不用联网），点「选择音频文件夹」选 mp3 所在文件夹
+            两个 APK 可以同时安装；新版本直接覆盖安装，收听进度会保留。
+          files: |
+            out/*.apk
+            out/*.html
           make_latest: true

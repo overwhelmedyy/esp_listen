@@ -152,6 +152,8 @@ const player = native ? {
   pick() { Android.pickFolder(); },
   list() { try { return JSON.parse(Android.listAudio() || '[]'); } catch { return []; } },
   load(file, startMs) { Android.load(file, Math.round(startMs)); },
+  open(file, startMs) { if (Android.open) Android.open(file, Math.round(startMs)); else Android.load(file, Math.round(startMs)); },
+  session() { try { return Android.lastSession ? JSON.parse(Android.lastSession()) : null; } catch { return null; } },
   toggle() { Android.toggle(); },
   play() { Android.play(); },
   seekTo(ms) { Android.seekTo(Math.round(ms)); },
@@ -177,14 +179,16 @@ const player = native ? {
     pick() { $('dirInput').click(); },
     setFiles(fs) { files = fs; },
     list() { return files.map(f => ({ name: f.name, file: f })); },
-    load(entry, startMs) {
+    load(entry, startMs, autoplay = true) {
       const f = files.find(x => x.name === entry);
       if (!f) return;
       cur = entry;
       if (au.src) URL.revokeObjectURL(au.src);
       au.src = URL.createObjectURL(f);
-      au.addEventListener('loadedmetadata', () => { au.currentTime = startMs / 1000; au.play(); }, { once: true });
+      au.addEventListener('loadedmetadata', () => { au.currentTime = startMs / 1000; if (autoplay) au.play(); }, { once: true });
     },
+    open(entry, startMs) { obj.load(entry, startMs, false); },
+    session() { return null; },
     toggle() { au.paused ? au.play() : au.pause(); },
     play() { au.play(); },
     seekTo(ms) { au.currentTime = Math.max(0, ms / 1000); },
@@ -224,6 +228,7 @@ function refreshAudio() {
   $('pickBtn').textContent = n ? '更换文件夹' : '选择音频文件夹';
   renderList();
   syncQueue();
+  restoreAudioIfNeeded();
 }
 
 /* ======================================================================
@@ -263,7 +268,7 @@ $('pickBtn').onclick = () => player.pick();
 /* ======================================================================
  * 播放页
  * ==================================================================== */
-function openEpisode(e) {
+function openEpisode(e, opts = {}) {
   const file = e.yt && audioByYt[e.yt];
   const sameAsPlaying = current && current.n === e.n;
   if (current && !sameAsPlaying) saveProgress(false);
@@ -274,10 +279,11 @@ function openEpisode(e) {
   if (sameAsPlaying) return;
   if (file) {
     const p = store.get('progress', {})[e.n];
-    const start = p && !p.done ? Math.max(0, p.pos - 2000) : 0;   // 回退 2 秒接着听
-    player.load(file, start);
+    const pos = opts.startMs != null ? opts.startMs : (p && !p.done ? p.pos : 0);
+    const start = Math.max(0, pos - 2000);                         // 回退 2 秒接着听
+    if (opts.restore) player.open(file, start); else player.load(file, start);
     player.speed(store.get('speed', 1));
-  } else {
+  } else if (!opts.restore) {
     toast('这一集没有找到音频文件');
   }
   store.set('last', e.n);
@@ -435,6 +441,29 @@ function toast(t, ms = 1500) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), ms);
 }
 
+/* ---------- 打开 app 时回到上次播放的那一集和位置（不自动播放） ---------- */
+function restoreLast() {
+  let e = null, pos = null;
+  const sess = player.session();              // 原生播放器记下的（锁屏、后台播放时也会更新）
+  if (sess && sess.name) {
+    const m = sess.name.match(/\[([A-Za-z0-9_-]{11})\]/);
+    e = m && EPISODES.find(x => x.yt === m[1]);
+    if (e) pos = sess.pos;
+  }
+  if (!e) { const n = store.get('last'); e = n != null && EPISODES.find(x => x.n === n); }
+  if (!e) return;
+  if (pos == null) { const p = store.get('progress', {})[e.n]; pos = p && !p.done ? p.pos : 0; }
+  openEpisode(e, { restore: true, startMs: pos });
+}
+// 浏览器版：选好音频文件夹后，把恢复的那一集准备好
+function restoreAudioIfNeeded() {
+  if (native || !current || st.dur) return;
+  const file = current.yt && audioByYt[current.yt];
+  if (!file) return;
+  const p = store.get('progress', {})[current.n];
+  player.open(file, Math.max(0, (p && !p.done ? p.pos : 0) - 2000));
+}
+
 /* ======================================================================
  * 启动
  * ==================================================================== */
@@ -455,8 +484,9 @@ function toast(t, ms = 1500) {
   if (native && s && s.name) {
     const m = s.name.match(/\[([A-Za-z0-9_-]{11})\]/);
     const e = m && EPISODES.find(x => x.yt === m[1]);
-    if (e) { current = e; st = s; updateMini(); }
+    if (e) { current = e; st = s; updateMini(); openEpisode(e); }      // 进程还在（比如后台播放中）：直接回到播放页
   }
+  if (!current) restoreLast();
 })();
 </script>
 </body>
