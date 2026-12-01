@@ -475,7 +475,8 @@ function restoreAudioIfNeeded() {
     const r = await fetch('transcripts.json');
     EPISODES = (await r.json()).episodes;
   } catch (e) {
-    $('list').textContent = '读取文本数据失败：' + e;
+    $('list').textContent = '读取文本数据失败：' + e +
+      (location.protocol === 'file:' ? '。直接打开 index.html 读不到数据，请到下载页下载单文件网页版（esp_listen…html）再打开。' : '');
     return;
   }
   refreshAudio();

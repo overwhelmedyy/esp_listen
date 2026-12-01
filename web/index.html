@@ -1142,7 +1142,8 @@ function restoreAudioIfNeeded() {
   try {
     EPISODES = (await loadJSON('transcripts.json')).episodes;
   } catch (e) {
-    $('list').textContent = '读取文本数据失败：' + e;
+    $('list').textContent = '读取文本数据失败：' + e +
+      (location.protocol === 'file:' ? '。直接打开 index.html 读不到数据，请到下载页下载单文件网页版（esp_listen…html）再打开。' : '');
     return;
   }
   try { BUILTIN_ALIGN = await loadJSON('align.json'); } catch { BUILTIN_ALIGN = {}; }
