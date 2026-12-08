@@ -59,6 +59,8 @@
   .en { font-size: calc(var(--fs, 19px) * .78); line-height: 1.5; color: var(--en); margin-top: 4px; }
   body.no-en .en { display: none; }
   .note { color: var(--muted); font-size: 14px; padding: 8px 0 16px; }
+  .skipIntro { display: block; margin: 4px 0 14px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--card); color: var(--accent); font: inherit; font-size: 15px; -webkit-user-select: none; user-select: none; }
 
   #panel { flex: none; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px 12px; }
   #seekRow { display: flex; align-items: center; gap: 10px; font: 12px ui-monospace, monospace; color: var(--muted); }
@@ -297,6 +299,7 @@ function renderText(e) {
     n.textContent = '这一集的 PDF 只有练习题，没有逐字稿：';
     box.append(n);
   }
+  const ib = introButton(e); if (ib) box.append(ib);
   const frag = document.createDocumentFragment();
   for (const p of e.paras) {
     const d = document.createElement('div'); d.className = 'para';
@@ -441,6 +444,28 @@ function toast(t, ms = 1500) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), ms);
 }
 
+/* ---------- 跳过开场介绍（英文介绍 + 网站/逐字稿之类的开场白），时间来自 intro.json ---------- */
+let INTRO = {};
+function introButton(e) {
+  const ms = INTRO[e.n];
+  if (ms == null) return null;
+  const b = document.createElement('button');
+  b.className = 'skipIntro'; b.dataset.skip = ms;
+  b.textContent = `⏭ 跳过开场介绍（从 ${fmt(ms)} 开始）`;
+  return b;
+}
+function skipIntro(ms) {
+  if (!current || !(current.yt && audioByYt[current.yt])) { toast('这一集没有找到音频文件'); return; }
+  player.seekTo(ms); player.play();
+  toast('⏭ 已跳到正文', 900);
+  setTimeout(poll, 80);
+}
+
+$('text').addEventListener('click', ev => {
+  const sk = ev.target.closest('.skipIntro');
+  if (sk) skipIntro(+sk.dataset.skip);
+});
+
 /* ---------- 打开 app 时回到上次播放的那一集和位置（不自动播放） ---------- */
 function restoreLast() {
   let e = null, pos = null;
@@ -474,6 +499,7 @@ function restoreAudioIfNeeded() {
   try {
     const r = await fetch('transcripts.json');
     EPISODES = (await r.json()).episodes;
+    try { const ri = await fetch('intro.json'); if (ri.ok) INTRO = await ri.json(); } catch { INTRO = {}; }
   } catch (e) {
     $('list').textContent = '读取文本数据失败：' + e +
       (location.protocol === 'file:' ? '。直接打开 index.html 读不到数据，请到下载页下载单文件网页版（esp_listen…html）再打开。' : '');

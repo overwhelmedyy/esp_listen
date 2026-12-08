@@ -112,6 +112,35 @@ def align_episode(sents, subs, lead):
     if starts: starts[0] = 0 if starts[0] is None or starts[0] < 1500 else starts[0]
     return starts, direct, filled, sm.ratio()
 
+# ---- 开场介绍：英文介绍 + “记得看网站上的逐字稿/闪卡”之类的套话，跳过后从正文开始 ----
+INTRO_KW = re.compile(r"transcripci|flashcard|spanishlanguagecoach|language coach|pagina web|te dej\w* con|estas escuchando|recomendar|suscrib|valora|estrellas|patreon|www|false beginners|lower intermediate|^episodio")
+def sentence_info(n):
+    a = json.load(open(os.path.join(WEB, "ann", f"{n}.json"), encoding="utf-8"))
+    out = []
+    for p in a["paras"]:
+        st = p["s"] + [len(p["t"])]
+        for i in range(len(p["s"])):
+            toks = p["t"][st[i]:st[i + 1]]
+            words = [t for t in toks if re.search(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]", t[0])]
+            spanish = sum(1 for t in words if len(t) > 2 and t[2])       # 英文句子在注释里没有任何标注
+            text = norm_text(" ".join(t[0] for t in toks))
+            out.append({"n": len(words), "en": len(words) >= 3 and spanish / len(words) < 0.3, "text": text})
+    return out
+def norm_text(s):
+    s = unicodedata.normalize("NFD", s.lower())
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+def intro_end(info, starts, window=15, max_ms=150000):
+    """返回正文第一句的下标；没有开场介绍返回 None"""
+    last = None
+    for i, x in enumerate(info[:window]):
+        if starts[i] is not None and starts[i] > max_ms: break
+        is_intro = x["en"] or bool(INTRO_KW.search(x["text"]))
+        if is_intro: last = i
+        elif x["n"] > 4: break                       # 遇到正文就停（4 个词以内的寒暄句可以夹在介绍中间）
+    if last is None or last + 1 >= len(info): return None
+    if last == 0 and not info[0]["en"] and not INTRO_KW.search(info[0]["text"]): return None
+    return last + 1
+
 def main():
     subdir = sys.argv[1]
     eps = json.load(open(os.path.join(SHARED, "transcripts.json"), encoding="utf-8"))["episodes"]
@@ -119,7 +148,7 @@ def main():
     for f in glob.glob(os.path.join(subdir, "*.vtt")):
         vid = os.path.basename(f).split("_", 1)[1].rsplit(".", 2)[0]
         files[vid].append(f)
-    out, report = {}, []
+    out, report, intro = {}, [], {}
     for e in eps:
         if e.get("kind") != "transcript" or not e.get("yt") or e["yt"] not in files: continue
         if not os.path.exists(os.path.join(WEB, "ann", f"{e['n']}.json")): continue
@@ -128,8 +157,12 @@ def main():
         sents = episode_sentences(e["n"])
         starts, direct, filled, ratio = align_episode(sents, subs, 150 if auto else 0)
         out[str(e["n"])] = starts
+        k = intro_end(sentence_info(e["n"]), starts)
+        if k is not None and starts[k] is not None and starts[k] >= 3000: intro[str(e["n"])] = starts[k]
         report.append((e["n"], "auto" if auto else "manual", len(sents), direct, filled, round(ratio, 3)))
     json.dump(out, open(os.path.join(WEB, "align.json"), "w", encoding="utf-8"), separators=(",", ":"))
+    json.dump(intro, open(os.path.join(SHARED, "intro.json"), "w", encoding="utf-8"), separators=(",", ":"))
+    print("intro skip times:", len(intro))
     for r in report: print(*r)
     tot = sum(r[2] for r in report); d = sum(r[3] for r in report); fl = sum(r[4] for r in report)
     print(f"episodes {len(report)}  sentences {tot}  first-word matched {d} ({d/tot:.1%})  interpolated {fl} ({fl/tot:.1%})")

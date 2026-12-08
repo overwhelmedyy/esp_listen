@@ -66,7 +66,10 @@
   body.no-en .en { display: none; }
   .note { color: var(--muted); font-size: 14px; padding: 8px 0 16px; }
   .sent { border-radius: 4px; transition: background .25s; }
-  #text { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #text { -webkit-user-select: text; user-select: text; }
+  #text .sp, #text .spk, .skipIntro { -webkit-user-select: none; user-select: none; }
+  .skipIntro { display: block; margin: 4px 0 14px; padding: .45em 1em; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--card); color: var(--accent); font: inherit; font-size: calc(var(--fs-size) * .8); }
   /* 已对齐句子开头的小播放键 */
   .sp { display: none; vertical-align: 2px; width: 1.15em; height: 1.15em; margin-right: 3px; border-radius: 50%;
         background: var(--accent-soft); color: var(--accent); font-size: .62em; line-height: 1.15em; text-align: center; cursor: pointer; }
@@ -431,6 +434,7 @@ async function renderText(e) {
     n.textContent = '这一集的 PDF 只有练习题，没有逐字稿：';
     box.append(n);
   }
+  const ib = introButton(e); if (ib) box.append(ib);
   const frag = document.createDocumentFragment();
   e.paras.forEach((p, pi) => {
     const d = document.createElement('div'); d.className = 'para';
@@ -516,32 +520,13 @@ function playSentence(si) {
   return true;
 }
 
-// 长按任意词 → 从这句开始播放
-let pressTimer = 0, pressFired = false, pressStart = null;
-$('text').addEventListener('touchstart', ev => {
-  if (document.body.classList.contains('align')) return;
-  const s = ev.target.closest('.sent'); if (!s) return;
-  pressFired = false; pressStart = [ev.touches[0].clientX, ev.touches[0].clientY];
-  clearTimeout(pressTimer);
-  pressTimer = setTimeout(() => {
-    s.classList.add('pressed'); setTimeout(() => s.classList.remove('pressed'), 400);
-    pressFired = playSentence(+s.dataset.s) || true;
-    if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
-  }, 450);
-}, { passive: true });
-$('text').addEventListener('touchmove', ev => {
-  if (!pressStart) return;
-  const t = ev.touches[0];
-  if (Math.abs(t.clientX - pressStart[0]) > 10 || Math.abs(t.clientY - pressStart[1]) > 10) clearTimeout(pressTimer);
-}, { passive: true });
-['touchend', 'touchcancel'].forEach(e => $('text').addEventListener(e, () => { clearTimeout(pressTimer); pressStart = null; }, { passive: true }));
-$('text').addEventListener('contextmenu', ev => {    // 电脑上：右键也可以
-  const s = ev.target.closest('.sent');
-  if (s && !document.body.classList.contains('align')) { ev.preventDefault(); if (!pressFired) playSentence(+s.dataset.s); }
-});
+// 已经选中了文字（长按选词、拖动选择）时，点一下只是取消选择，不弹注释
+let hadSel = false;
+$('text').addEventListener('pointerdown', () => { hadSel = !!String(getSelection()).trim(); }, true);
 
 $('text').addEventListener('click', ev => {
-  if (pressFired) { pressFired = false; return; }      // 长按后的 click 不弹注释
+  const sk = ev.target.closest('.skipIntro');
+  if (sk) { skipIntro(+sk.dataset.skip); return; }
   const sp = ev.target.closest('.sp');
   if (sp && !document.body.classList.contains('align')) { playSentence(+sp.dataset.play); return; }
   if (document.body.classList.contains('align')) {
@@ -549,6 +534,7 @@ $('text').addEventListener('click', ev => {
     if (s) setTarget(+s.dataset.s);
     return;
   }
+  if (hadSel || String(getSelection()).trim()) { hadSel = false; return; }
   const w = ev.target.closest('.w');
   if (!w || !ann) return;
   const [pi, ti] = w.dataset.i.split(':').map(Number);
@@ -702,7 +688,7 @@ const LAYERS = [
   { key: 'c', label: '固定搭配', sub: '绿色下划线', def: true },
   { key: 'o', label: '宾语', sub: '绿底 = 直接宾语，紫底 = 间接宾语', def: false },
   { key: 'follow', label: '自动跟随', sub: '已对齐的集，播放时文本自动滚到当前句', def: true },
-  { key: 'sp', label: '句首播放键', sub: '已对齐的句子开头显示 ▶，点一下从这句播放（长按任意词也可以）', def: true },
+  { key: 'sp', label: '句首播放键', sub: '已对齐的句子开头显示 ▶，点一下从这句播放', def: true },
 ];
 const layerOn = k => store.get('layers', {})[k] ?? LAYERS.find(l => l.key === k).def;
 function toggleLayer(k) { const s = store.get('layers', {}); s[k] = !layerOn(k); store.set('layers', s); applyPrefs(); }
@@ -792,9 +778,13 @@ function renderHelp() {
     '点任意句子：从那句接着标（最好选已经有开始时间的句子）',
     '标好的集：播放时高亮当前句并自动跟随滚动；手动滑动文本后会暂停跟随几秒',
   ]);
-  h += sec('从某句开始播放（已对齐的句子）', [
+  h += sec('从某句开始播放', [
     '点句首的 ▶',
-    '长按句子里任意一个词（电脑上用右键）',
+    '文本开头的「⏭ 跳过开场介绍」：跳过英文介绍和“记得看网站上的逐字稿”之类的开场白，直接从正文开始播',
+  ]);
+  h += sec('复制西语原文', [
+    '长按文字就能选中（拖动两端的手柄调整范围），然后在弹出的菜单里点「复制」',
+    '选中文字时点一下空白处取消选择，不会弹出注释',
   ]);
   h += sec('播放模式（底部倍速右边的按钮，或设置里切换）', [
     '🔁 列表循环：一集播完自动播下一集，最后一集之后回到第一集；锁屏也会接着播',
@@ -1109,6 +1099,23 @@ function toast(t, ms = 1500) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), ms);
 }
 
+/* ---------- 跳过开场介绍（英文介绍 + 网站/逐字稿之类的开场白），时间来自 intro.json ---------- */
+let INTRO = {};
+function introButton(e) {
+  const ms = INTRO[e.n];
+  if (ms == null) return null;
+  const b = document.createElement('button');
+  b.className = 'skipIntro'; b.dataset.skip = ms;
+  b.textContent = `⏭ 跳过开场介绍（从 ${fmt(ms)} 开始）`;
+  return b;
+}
+function skipIntro(ms) {
+  if (!current || !(current.yt && audioByYt[current.yt])) { toast('这一集没有找到音频文件'); return; }
+  player.seekTo(ms); player.play();
+  toast('⏭ 已跳到正文', 900);
+  setTimeout(poll, 80);
+}
+
 /* ---------- 打开 app 时回到上次播放的那一集和位置（不自动播放） ---------- */
 function restoreLast() {
   let e = null, pos = null;
@@ -1147,6 +1154,7 @@ function restoreAudioIfNeeded() {
     return;
   }
   try { BUILTIN_ALIGN = await loadJSON('align.json'); } catch { BUILTIN_ALIGN = {}; }
+  try { INTRO = await loadJSON('intro.json'); } catch { INTRO = {}; }
   refreshAudio();
   const s = player.state();
   if (native && s && s.name) {
