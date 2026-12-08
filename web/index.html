@@ -107,12 +107,18 @@
   #ctrlRow { display: flex; justify-content: space-between; align-items: center; margin: 2px 4px 6px; }
   .skip { width: 3em; height: 3em; border-radius: 1.5em; background: var(--card); border: 1px solid var(--line);
     display: grid; place-items: center; line-height: 1; font-size: 1em; font-weight: 700; }
+  #introBtn .ib { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+  #introBtn small { font-size: .55em; color: var(--muted); margin-top: 2px; }
+  #introBtn:disabled { opacity: .3; }
+  #ctrlRow { gap: 4px; }
+  #ctrlRow .skip { flex: 0 1 3em; min-width: 0; height: auto; aspect-ratio: 1; }       /* 字号很大时整排一起缩小，保持圆形 */
+  #ctrlRow #play { flex: 0 0.6 2.6em; min-width: 0; height: auto; aspect-ratio: 1; }
   .skip:active, #play:active, #markBtn:active { transform: scale(.94); }
   #play { font-size: 1.35em; width: 2.6em; height: 2.6em; border-radius: 1.3em; background: var(--accent); color: #fff;
     box-shadow: 0 3px 10px rgba(194,65,12,.3); display: grid; place-items: center; }
   #speedRow { display: flex; gap: 5px; }
-  #speedRow button { flex: 1; height: 2.1em; border-radius: 8px; border: 1px solid var(--line); font-size: .88em; font-weight: 600; }
-  #speedRow #modeBtn { flex: none; width: 2.6em; font-size: 1em; }
+  #speedRow button { flex: 1 1 0; min-width: 0; padding: 0 1px; white-space: nowrap; overflow: hidden; height: 2.1em; border-radius: 8px; border: 1px solid var(--line); font-size: min(.88em, 3.6vw); font-weight: 600; }
+  #speedRow #modeBtn { flex: 0 0 2.6em; }
   #speedRow button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   #alignRow { display: none; gap: 5px; margin-bottom: 6px; align-items: stretch; }
   body.align #alignRow { display: flex; }
@@ -211,6 +217,7 @@
       <button class="skip" data-skip="-10">«10'</button>
       <button class="skip" data-skip="-5">‹5'</button>
       <button id="play" aria-label="播放/暂停">▶</button>
+      <button class="skip" id="introBtn" aria-label="跳到正文开始"><span class="ib">⏭<small>正文</small></span></button>
       <button class="skip" data-skip="5">5'›</button>
       <button class="skip" data-skip="10">10'»</button>
     </div>
@@ -435,6 +442,8 @@ async function renderText(e) {
     box.append(n);
   }
   const ib = introButton(e); if (ib) box.append(ib);
+  $('introBtn').disabled = INTRO[e.n] == null;
+  $('introBtn').title = INTRO[e.n] == null ? '这一集没有开场介绍' : '跳到正文开始（' + fmt(INTRO[e.n]) + '）';
   const frag = document.createDocumentFragment();
   e.paras.forEach((p, pi) => {
     const d = document.createElement('div'); d.className = 'para';
@@ -780,7 +789,7 @@ function renderHelp() {
   ]);
   h += sec('从某句开始播放', [
     '点句首的 ▶',
-    '文本开头的「⏭ 跳过开场介绍」：跳过英文介绍和“记得看网站上的逐字稿”之类的开场白，直接从正文开始播',
+    '播放键右边的「⏭ 正文」，或文本开头的「⏭ 跳过开场介绍」：跳过英文介绍和“记得看网站上的逐字稿”之类的开场白，直接从正文开始播（没有开场介绍的集，按钮是灰的）',
   ]);
   h += sec('复制西语原文', [
     '长按文字就能选中（拖动两端的手柄调整范围），然后在弹出的菜单里点「复制」',
@@ -1115,6 +1124,8 @@ function skipIntro(ms) {
   toast('⏭ 已跳到正文', 900);
   setTimeout(poll, 80);
 }
+
+$('introBtn').onclick = () => { if (current && INTRO[current.n] != null) skipIntro(INTRO[current.n]); };
 
 /* ---------- 打开 app 时回到上次播放的那一集和位置（不自动播放） ---------- */
 function restoreLast() {

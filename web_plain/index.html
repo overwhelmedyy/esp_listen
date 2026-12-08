@@ -66,12 +66,14 @@
   #seekRow { display: flex; align-items: center; gap: 10px; font: 12px ui-monospace, monospace; color: var(--muted); }
   #seek { flex: 1; accent-color: var(--accent); height: 28px; }
   #ctrlRow { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 10px; }
-  .skip { width: 60px; height: 60px; border-radius: 30px; background: var(--card); border: 1px solid var(--line);
+  .skip { width: 52px; height: 52px; border-radius: 26px; background: var(--card); border: 1px solid var(--line);
     display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
-  .skip b { font-size: 19px; }
+  .skip b { font-size: 17px; }
   .skip small { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  #introBtn:disabled { opacity: .3; }
+  #ctrlRow .skip { flex: none; }
   .skip:active, #play:active { transform: scale(.94); }
-  #play { width: 78px; height: 78px; border-radius: 39px; background: var(--accent); color: #fff; font-size: 30px;
+  #play { flex: none; width: 70px; height: 70px; border-radius: 35px; background: var(--accent); color: #fff; font-size: 30px;
     box-shadow: 0 4px 14px rgba(194,65,12,.35); display: grid; place-items: center; }
   #speedRow { display: flex; gap: 6px; }
   #speedRow button { flex: 1; height: 40px; border-radius: 10px; border: 1px solid var(--line); font-size: 15px; font-weight: 600; }
@@ -122,6 +124,7 @@
       <button class="skip" data-skip="-10"><b>«10</b><small>秒</small></button>
       <button class="skip" data-skip="-5"><b>‹5</b><small>秒</small></button>
       <button id="play" aria-label="播放/暂停">▶</button>
+      <button class="skip" id="introBtn" aria-label="跳到正文开始"><b>⏭</b><small>正文</small></button>
       <button class="skip" data-skip="5"><b>5›</b><small>秒</small></button>
       <button class="skip" data-skip="10"><b>10»</b><small>秒</small></button>
     </div>
@@ -300,6 +303,8 @@ function renderText(e) {
     box.append(n);
   }
   const ib = introButton(e); if (ib) box.append(ib);
+  $('introBtn').disabled = INTRO[e.n] == null;
+  $('introBtn').title = INTRO[e.n] == null ? '这一集没有开场介绍' : '跳到正文开始（' + fmt(INTRO[e.n]) + '）';
   const frag = document.createDocumentFragment();
   for (const p of e.paras) {
     const d = document.createElement('div'); d.className = 'para';
@@ -465,6 +470,8 @@ $('text').addEventListener('click', ev => {
   const sk = ev.target.closest('.skipIntro');
   if (sk) skipIntro(+sk.dataset.skip);
 });
+
+$('introBtn').onclick = () => { if (current && INTRO[current.n] != null) skipIntro(INTRO[current.n]); };
 
 /* ---------- 打开 app 时回到上次播放的那一集和位置（不自动播放） ---------- */
 function restoreLast() {
