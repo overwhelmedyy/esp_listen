@@ -1,4 +1,5 @@
-"""把 transcription 文件夹里的 PDF 解析成 web/transcripts.json（app 内置数据）。
+"""（建好后再运行 fix_pairing.py：按 parse_method.json 对英文错位的集重新配对）
+把 transcription 文件夹里的 PDF 解析成 web/transcripts.json（app 内置数据）。
 用法：python build_data.py <transcription文件夹> <对应关系.json> <输出json>
 对应关系.json：[[原PDF名, 音频同名PDF名], ...]，用来取每集的 YouTube ID（音频文件名里的 [xxxx]）。
 """
