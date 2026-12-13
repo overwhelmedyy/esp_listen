@@ -312,6 +312,26 @@ def build_episode(paras):
             c = gn_class(t, L[i])
             if c: info[i]["c"] = c
 
+        # ---- 时态高亮（app 里用不同底色）：只标最常见的几种，直陈式现在时和少见时态不标
+        #      perf = 现在完成时 (he comido，haber 和分词都标)、pret = 简单过去时、imp = 过去未完成时、
+        #      subj = 虚拟式现在时、cond = 条件式
+        perf_aux = set()
+        for i, t in enumerate(toks):
+            if M[i].get("VerbForm") != "Part": continue
+            for a in children[i]:
+                if toks[a][5] == "aux" and L[a] == "haber":
+                    perf_aux.add(a)
+                    if M[a].get("Mood") == "Ind" and M[a].get("Tense") == "Pres" and not english[a]:
+                        info[a]["t"] = info[i]["t"] = "perf"
+        for i, t in enumerate(toks):
+            if english[i] or i in perf_aux or "t" in info[i]: continue
+            if P[i] not in ("VERB", "AUX") or PART[i] or M[i].get("VerbForm") not in (None, "Fin"): continue
+            mood, tense = M[i].get("Mood"), M[i].get("Tense")
+            tc = {("Ind", "Past"): "pret", ("Ind", "Imp"): "imp", ("Sub", "Pres"): "subj"}.get((mood, tense))
+            if mood == "Cnd": tc = "cond"
+            if tc: info[i]["t"] = tc
+            STATS["tense_" + (tc or "none")] += 1
+
         # ---- perfect tenses / progressive
         for i, t in enumerate(toks):
             if t[3] not in ("VERB", "AUX", "ADJ"): continue

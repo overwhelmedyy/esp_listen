@@ -11,13 +11,15 @@
     --ms: #1d4ed8; --fs: #dc2626; --mp: #0e7490; --fp: #c026d3;
     --g-line: #ea580c; --c-line: #16a34a; --od: rgba(34,197,94,.16); --oi: rgba(147,51,234,.16);
     --cur: #fff1b8; --target: #fde68a;
+    --t-perf: rgba(20,184,166,.22); --t-pret: rgba(244,63,94,.2); --t-imp: rgba(59,130,246,.2); --t-subj: rgba(168,85,247,.22); --t-cond: rgba(234,138,8,.26);
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #171614; --card: #211f1c; --fg: #ece8e1; --muted: #8f897f; --line: #34312c;
             --accent: #fb923c; --accent-soft: #3b2417; --en: #a39d93; --panel: #1e1c19;
             --ms: #60a5fa; --fs: #f87171; --mp: #22d3ee; --fp: #e879f9;
             --g-line: #fb923c; --c-line: #4ade80; --od: rgba(74,222,128,.18); --oi: rgba(192,132,252,.2);
-            --cur: #4a3f17; --target: #5c4a12; }
+            --cur: #4a3f17; --target: #5c4a12;
+            --t-perf: rgba(45,212,191,.25); --t-pret: rgba(251,113,133,.25); --t-imp: rgba(96,165,250,.26); --t-subj: rgba(192,132,252,.27); --t-cond: rgba(251,191,36,.25); }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
@@ -92,6 +94,11 @@
   /* 宾语：浅色底 */
   body.l-o .w.od { background: var(--od); }
   body.l-o .w.oi { background: var(--oi); }
+  body.l-tm .w[class*=" t-"] { border-radius: 4px; box-shadow: 0 0 0 1px transparent; }
+  body.l-tm .w.t-perf { background: var(--t-perf); } body.l-tm .w.t-pret { background: var(--t-pret); }
+  body.l-tm .w.t-imp { background: var(--t-imp); } body.l-tm .w.t-subj { background: var(--t-subj); }
+  body.l-tm .w.t-cond { background: var(--t-cond); }
+  .legend i.tb { display: inline-block; width: .9em; height: .9em; border-radius: 3px; vertical-align: -1px; margin-right: 3px; }
 
   /* 对齐模式 */
   body.align .sent { cursor: pointer; }
@@ -483,6 +490,7 @@ function renderPara(ap, pi) {
       const cls = ['w'];
       if (info.c) cls.push(info.c);
       if (info.o) cls.push(info.o);
+      if (info.t) cls.push('t-' + info.t);
       if (info.g) {
         if (info.g.some(g => ann.notes[g].k === 'g')) cls.push('g');
         if (info.g.some(g => ann.notes[g].k === 'c')) cls.push('c');
@@ -523,7 +531,7 @@ $('text').addEventListener('scroll', () => {
 function playSentence(si) {
   const al = getAlign(current.n);
   if (al[si] == null) { toast('这一句还没有对齐时间'); return false; }
-  player.seekTo(al[si]); player.play();
+  followSoon(); player.seekTo(al[si]); player.play();
   toast('▶ 第 ' + (si + 1) + ' 句', 700);
   setTimeout(poll, 80);
   return true;
@@ -570,7 +578,7 @@ function showWord(pi, ti, el) {
   if (tn) h += tn.html;
   if (info.v) {
     const [main, hint] = info.v.split('\n');
-    h += `<div class="sec"><div class="lbl">Verb form</div><div class="ttl">${esc(main)}</div>${hint ? `<div class="desc" style="color:var(--muted);font-size:14px">${esc(hint)}</div>` : ''}`;
+    h += `<div class="sec"><div class="lbl">${info.t ? `<i style="background:var(--t-${info.t})"></i>` : ''}Verb form${info.t ? ' · ' + TENSES[info.t][0] : ''}</div><div class="ttl">${esc(main)}</div>${hint ? `<div class="desc" style="color:var(--muted);font-size:14px">${esc(hint)}</div>` : ''}`;
     if (lx && lx.p === 'verb') h += `<div class="acts" style="margin-top:8px"><button data-act="conj" data-verb="${esc(lx.w)}" data-form="${esc(text)}">Conjugation table: ${esc(lx.w)} →</button></div>`;
     h += '</div>';
   }
@@ -666,7 +674,7 @@ $('sheet').addEventListener('click', ev => {
   if (act === 'close') closeSheet();
   if (act === 'playSent') {
     const al = getAlign(current.n);
-    player.seekTo(al[+b.dataset.s]); player.play(); closeSheet();
+    followSoon(); player.seekTo(al[+b.dataset.s]); player.play(); closeSheet();
   }
   if (act === 'toggle') { toggleLayer(b.dataset.key); renderSettings(true); }
   if (act === 'help') renderHelp();
@@ -690,11 +698,13 @@ $('sheet').addEventListener('click', ev => {
 /* ======================================================================
  * 设置：图层开关、字号、导出导入
  * ==================================================================== */
+const TENSES = { perf: ['现在完成时', 'he comido'], pret: ['简单过去时', 'comí'], imp: ['过去未完成时', 'comía'], subj: ['虚拟式现在时', 'coma'], cond: ['条件式', 'comería'] };
 const LAYERS = [
   { key: 'en', label: '英文翻译', def: true },
   { key: 'gn', label: '性数颜色', sub: '名词、形容词、冠词、过去分词的词尾', def: true },
   { key: 'g', label: '语法结构', sub: '橙色虚线下划线', def: true },
   { key: 'c', label: '固定搭配', sub: '绿色下划线', def: true },
+  { key: 'tm', label: '时态颜色', sub: '常见时态的动词加底色（直陈式现在时不标）', def: true },
   { key: 'o', label: '宾语', sub: '绿底 = 直接宾语，紫底 = 间接宾语', def: false },
   { key: 'follow', label: '自动跟随', sub: '已对齐的集，播放时文本自动滚到当前句', def: true },
   { key: 'sp', label: '句首播放键', sub: '已对齐的句子开头显示 ▶，点一下从这句播放', def: true },
@@ -712,6 +722,7 @@ function renderSettings(keepScroll) {
   h += `<div class="sec"><div class="lbl">性数颜色说明</div><div class="legend">
     <span style="color:var(--ms)"><b>■</b> 阳性单数</span><span style="color:var(--fs)"><b>■</b> 阴性单数</span>
     <span style="color:var(--mp)"><b>■</b> 阳性复数</span><span style="color:var(--fp)"><b>■</b> 阴性复数</span></div></div>`;
+  h += `<div class="sec"><div class="lbl">时态颜色说明</div><div class="legend">${Object.entries(TENSES).map(([k, [zh, ex]]) => `<span><i class="tb" style="background:var(--t-${k})"></i>${zh} <small style="color:var(--muted)">${ex}</small></span>`).join('')}</div></div>`;
   h += `<div class="sec"><div class="lbl">对齐数据备份</div><div class="desc" style="font-size:13px;color:var(--muted)">导出所有已标注的时间（以及收听进度），换手机或重装前先备份；也可以把文件发给开发者打包进 app。</div>
     <div class="acts"><button data-act="export">导出</button><button data-act="import">导入</button>${current ? '<button data-act="clearAlign">清除本集对齐</button>' : ''}</div></div>`;
   h += '<div class="acts"><button data-act="help">使用帮助</button><button class="pri" data-act="close">完成</button></div>';
@@ -790,6 +801,11 @@ function renderHelp() {
   h += sec('从某句开始播放', [
     '点句首的 ▶',
     '播放键右边的「⏭ 正文」，或文本开头的「⏭ 跳过开场介绍」：跳过英文介绍和“记得看网站上的逐字稿”之类的开场白，直接从正文开始播（没有开场介绍的集，按钮是灰的）',
+  ]);
+  h += sec('时态颜色', [
+    '常见时态的动词加了底色：青 = 现在完成时（he comido，haber 和分词一起标）、红 = 简单过去时（comí）、蓝 = 过去未完成时（comía）、紫 = 虚拟式现在时（coma）、橙 = 条件式（comería）',
+    '直陈式现在时最常见，不标；将来时、命令式、虚拟式过去时、过去完成时等较少见，也不标',
+    '设置里可以关掉「时态颜色」',
   ]);
   h += sec('复制西语原文', [
     '长按文字就能选中（拖动两端的手柄调整范围），然后在弹出的菜单里点「复制」',
@@ -948,7 +964,7 @@ function nudge(ms) {
   const i = al[alignTarget] != null ? alignTarget : (undoStack.length ? undoStack[undoStack.length - 1].i : alignTarget);
   if (al[i] == null) { toast('这一句还没有标记'); return; }
   al[i] = Math.max(0, al[i] + ms); setAlign(current.n, al);
-  player.seekTo(al[i]); player.play();
+  followSoon(); player.seekTo(al[i]); player.play();
   toast(`第 ${i + 1} 句：${fmt1(al[i])}`, 900);
   updateAlignUI();
 }
@@ -976,15 +992,25 @@ function sentenceAt(pos) {
   }
   return best;
 }
+// 主动跳转（跳到正文、点 ▶、拖进度条、快进快退）之后，不管手指刚碰过文本、也不等播放状态更新，都把当前句滚到视野里
+let forceFollowUntil = 0;
+function followSoon() { forceFollowUntil = Date.now() + 2000; userScrollUntil = 0; }
 function highlightSentence() {
   if (!current || !sentences.length || document.body.classList.contains('align')) return;
   const i = sentenceAt(st.pos);
-  if (i === curSent) return;
-  if (curSent >= 0 && sentences[curSent] && sentences[curSent].el) sentences[curSent].el.classList.remove('cur');
+  const force = Date.now() < forceFollowUntil;
+  if (i === curSent && !force) return;
+  if (curSent >= 0 && curSent !== i && sentences[curSent] && sentences[curSent].el) sentences[curSent].el.classList.remove('cur');
   curSent = i;
   if (i < 0 || !sentences[i].el) return;
   const el = sentences[i].el;
   el.classList.add('cur');
+  if (force && layerOn('follow')) {
+    forceFollowUntil = 0;
+    const box = $('text').getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.top < box.top + 40 || r.bottom > box.bottom - 40) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return;
+  }
   if (layerOn('follow') && Date.now() > userScrollUntil && st.playing) {
     const box = $('text').getBoundingClientRect(), r = el.getBoundingClientRect();
     if (r.top < box.top + 40 || r.bottom > box.bottom - 40) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1014,7 +1040,7 @@ $('play').onclick = () => { player.toggle(); setTimeout(poll, 60); };
 document.querySelectorAll('[data-skip]').forEach(b => {
   b.onclick = () => {
     const sec = +b.dataset.skip;
-    player.seekBy(sec * 1000);
+    followSoon(); player.seekBy(sec * 1000);
     toast((sec > 0 ? '+' : '') + sec + "'", 500);
     setTimeout(poll, 60);
   };
@@ -1064,7 +1090,7 @@ function followNext(name) {
 
 const seekEl = $('seek');
 seekEl.addEventListener('input', () => { seeking = true; $('cur').textContent = fmt(seekEl.value / 1000 * st.dur); });
-seekEl.addEventListener('change', () => { player.seekTo(seekEl.value / 1000 * st.dur); seeking = false; setTimeout(poll, 60); });
+seekEl.addEventListener('change', () => { followSoon(); player.seekTo(seekEl.value / 1000 * st.dur); seeking = false; setTimeout(poll, 60); });
 
 function updateMini() {
   const show = current && st.dur > 0;
@@ -1120,7 +1146,7 @@ function introButton(e) {
 }
 function skipIntro(ms) {
   if (!current || !(current.yt && audioByYt[current.yt])) { toast('这一集没有找到音频文件'); return; }
-  player.seekTo(ms); player.play();
+  followSoon(); player.seekTo(ms); player.play();
   toast('⏭ 已跳到正文', 900);
   setTimeout(poll, 80);
 }

@@ -113,7 +113,7 @@ def align_episode(sents, subs, lead):
     return starts, direct, filled, sm.ratio()
 
 # ---- 开场介绍：英文介绍 + “记得看网站上的逐字稿/闪卡”之类的套话，跳过后从正文开始 ----
-INTRO_KW = re.compile(r"transcripci|flashcard|spanishlanguagecoach|language coach|pagina web|te dej\w* con|estas escuchando|recomendar|suscrib|valora|estrellas|patreon|www|false beginners|lower intermediate|^episodio")
+INTRO_KW = re.compile(r"transcripci|plataforma|follow|\bsiguenos|comentario|flashcard|spanishlanguagecoach|language coach|pagina web|te dej\w* con|estas escuchando|recomendar|suscrib|valora|estrellas|patreon|www|false beginners|lower intermediate|^episodio")
 def sentence_info(n):
     a = json.load(open(os.path.join(WEB, "ann", f"{n}.json"), encoding="utf-8"))
     out = []
