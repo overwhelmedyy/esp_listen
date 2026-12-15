@@ -22,6 +22,12 @@ def main():
             files.setdefault(rel, open(f, encoding="utf-8").read())
     blob = base64.b64encode(gzip.compress(json.dumps(files, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)).decode()
     html = open(os.path.join(dirs[0], "index.html"), encoding="utf-8").read()
+    # 页面引用的共用脚本（stats.js）直接嵌进来
+    for d in dirs:
+        for f in glob.glob(os.path.join(d, "*.js")):
+            tag = f'<script src="{os.path.basename(f)}"></script>'
+            if tag in html:
+                html = html.replace(tag, "<script>\n" + open(f, encoding="utf-8").read().replace("</script", "<\\/script") + "\n</script>")
     shim = """<script>
 /* 单文件版：数据嵌在页面里，接管对 .json 的 fetch */
 (function () {

@@ -90,6 +90,7 @@
 <section id="listScreen" class="screen">
   <div class="bar">
     <h1>西语听力</h1>
+    <button class="iconbtn" id="listStats" aria-label="学习统计">📊</button>
   </div>
   <div id="folderRow">
     <span id="folderInfo">还没有选择音频文件夹</span>
@@ -134,6 +135,7 @@
 
 <div id="msg"></div>
 
+<script src="stats.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -199,7 +201,7 @@ const player = native ? {
     seekTo(ms) { au.currentTime = Math.max(0, ms / 1000); },
     seekBy(ms) { au.currentTime = Math.max(0, Math.min(au.duration || 0, au.currentTime + ms / 1000)); },
     speed(x) { au.playbackRate = x; },
-    state() { return { pos: au.currentTime * 1000, dur: (au.duration || 0) * 1000, playing: !au.paused }; },
+    state() { return { pos: au.currentTime * 1000, dur: (au.duration || 0) * 1000, playing: !au.paused, name: cur, speed: au.playbackRate }; },
     folderName() { return files.length ? '已选择的文件夹' : ''; },
   };
   return obj;
@@ -335,6 +337,7 @@ function showPlayer(on) {
 }
 $('backBtn').onclick = () => showPlayer(false);
 window.appBack = () => {      // 安卓返回键
+  if (Stats.isOpen()) { Stats.close(); return true; }
   if (!$('playerScreen').classList.contains('hidden')) { showPlayer(false); return true; }
   return false;
 };
@@ -435,6 +438,7 @@ function saveProgress(done) {
   const old = prog[current.n] || {};
   prog[current.n] = { pos: Math.round(st.pos), dur: Math.round(st.dur), done: done || old.done || st.pos > st.dur - 15000 };
   store.set('progress', prog);
+  if (prog[current.n].done) Stats.markDone(current.n);
 }
 setInterval(() => {
   poll();
@@ -512,6 +516,17 @@ function restoreAudioIfNeeded() {
       (location.protocol === 'file:' ? '。直接打开 index.html 读不到数据，请到下载页下载单文件网页版（esp_listen…html）再打开。' : '');
     return;
   }
+  Stats.init({
+    study: false,
+    episodes: () => EPISODES.map(e => ({ n: e.n, title: e.title, hasAudio: !!(e.yt && audioByYt[e.yt]) })),
+    byName: name => { const m = String(name).match(/\[([A-Za-z0-9_-]{11})\]/); return m && EPISODES.find(x => x.yt === m[1]); },
+    align: () => [], intro: n => INTRO[n], lex: () => null,
+    progress: () => store.get('progress', {}),
+    state: () => player.state(),
+    toast,
+    open(n) { const e = EPISODES.find(x => x.n === n); if (e) openEpisode(e); },
+  });
+  $('listStats').onclick = () => Stats.open();
   refreshAudio();
   // 如果原生播放器正在放（比如锁屏后回来），恢复当前剧集
   const s = player.state();

@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -71,6 +73,7 @@ object AudioEngine {
 
     /** autoplay = false：打开 app 时恢复上次的集数和位置，只准备好、不自动播放 */
     fun load(uri: Uri, name: String, startMs: Int, autoplay: Boolean = true) = ui {
+        track(); closeSeg()
         releasePlayer()
         currentName = name
         saveSession(name, startMs)
@@ -96,6 +99,7 @@ object AudioEngine {
             }
             p.isLooping = mode == "one"
             p.setOnCompletionListener {
+                track(); closeSeg()
                 saveSession(name, 0)
                 notifyChange("completed")
                 if (mode == "list") playNext()
@@ -122,12 +126,15 @@ object AudioEngine {
             applySpeed()
         } catch (_: IllegalStateException) {}
         main.removeCallbacks(sessionTicker); main.postDelayed(sessionTicker, 5000)
+        main.removeCallbacks(tracker); track(); main.postDelayed(tracker, 1000)
         notifyChange("state")
     }
 
     fun pause() = ui {
         val p = mp ?: return@ui
+        track()
         if (prepared && p.isPlaying) p.pause()
+        closeSeg()
         saveSession()
         notifyChange("state")
     }
@@ -151,12 +158,71 @@ object AudioEngine {
         }
     }.toString()
 
+    // ---- 收听记录（学习统计用）：播放时每秒看一次位置，连续播放的一段记成一条，
+    //      存在 SharedPreferences 里；锁屏、后台也照样记录，界面打开时再取走 ----
+    private val logPrefs by lazy { app.getSharedPreferences("listenlog", Context.MODE_PRIVATE) }
+    private var segName: String? = null
+    private var segA = 0
+    private var segB = 0
+    private var segT = 0L
+    private var segMs = 0L
+    private var segSp = 1f
+    private var lastTick = 0L
+    private val tracker = object : Runnable {
+        override fun run() {
+            track()
+            if (isPlaying()) main.postDelayed(this, 1000)
+        }
+    }
+
+    @Synchronized private fun track() {
+        if (!::app.isInitialized) return
+        val now = SystemClock.elapsedRealtime()
+        val name = currentName
+        if (!isPlaying() || name == null) { closeSeg(); lastTick = 0; return }
+        val pos = position()
+        val dt = now - lastTick
+        if (segName == name && lastTick > 0 && dt in 1..5000 && pos >= segB - 50 &&
+            pos - segB <= dt * speed * 1.5 + 800 && segSp == speed) {
+            segB = maxOf(segB, pos); segMs += dt
+        } else {
+            closeSeg()
+            segName = name; segA = pos; segB = pos; segT = System.currentTimeMillis(); segMs = 0; segSp = speed
+        }
+        lastTick = now
+    }
+
+    @Synchronized private fun closeSeg() {
+        val n = segName ?: return
+        segName = null
+        if (segMs < 1000 || segB <= segA) return
+        val arr = try { JSONArray(logPrefs.getString("log", "[]")) } catch (_: Exception) { JSONArray() }
+        arr.put(JSONObject().put("n", n).put("a", segA).put("b", segB).put("t", segT).put("ms", segMs).put("sp", segSp.toDouble()))
+        val keep = if (arr.length() > 4000) JSONArray().also { k -> for (i in arr.length() - 4000 until arr.length()) k.put(arr.get(i)) } else arr
+        logPrefs.edit().putString("log", keep.toString()).apply()
+    }
+
+    /** 取走所有已记录的收听片段（正在播放的那段先截断记下，接着继续记） */
+    @Synchronized fun drainListen(): String {
+        if (!::app.isInitialized) return "[]"
+        val open = segName
+        if (open != null && segMs >= 1000) {
+            val b = segB; val sp = segSp
+            closeSeg()
+            segName = open; segA = b; segB = b; segT = System.currentTimeMillis(); segMs = 0; segSp = sp
+        }
+        val s = logPrefs.getString("log", "[]") ?: "[]"
+        logPrefs.edit().putString("log", "[]").apply()
+        return s
+    }
+
     fun toggle() = ui { if (isPlaying()) pause() else play() }
 
     fun seekTo(ms: Int) = ui {
         val p = mp ?: return@ui
         if (!prepared) return@ui
         val target = ms.coerceIn(0, maxOf(0, p.duration - 300))
+        track(); closeSeg()
         p.seekTo(target.toLong(), MediaPlayer.SEEK_CLOSEST)
         notifyChange("state")
     }
@@ -168,6 +234,7 @@ object AudioEngine {
     }
 
     fun setSpeed(x: Float) = ui {
+        track(); closeSeg()
         speed = x.coerceIn(0.5f, 2f)
         // 注意：MediaPlayer 暂停时设置倍速会自动开始播放，所以暂停时只记下来，播放时再生效
         if (isPlaying()) applySpeed()

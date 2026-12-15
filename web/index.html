@@ -182,6 +182,7 @@
 <section id="listScreen" class="screen">
   <div class="bar">
     <h1>西语听力</h1>
+    <button class="iconbtn" id="listStats" aria-label="学习统计">📊</button>
     <button class="iconbtn" id="listSettings" aria-label="设置">⚙</button>
   </div>
   <div id="folderRow">
@@ -236,6 +237,7 @@
 <div id="sheet" class="sheet hidden"></div>
 <div id="msg"></div>
 
+<script src="stats.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -309,7 +311,7 @@ const player = native ? {
     seekTo(ms) { au.currentTime = Math.max(0, ms / 1000); },
     seekBy(ms) { au.currentTime = Math.max(0, Math.min(au.duration || 0, au.currentTime + ms / 1000)); },
     speed(x) { au.playbackRate = x; },
-    state() { return { pos: au.currentTime * 1000, dur: (au.duration || 0) * 1000, playing: !au.paused }; },
+    state() { return { pos: au.currentTime * 1000, dur: (au.duration || 0) * 1000, playing: !au.paused, name: cur, speed: au.playbackRate }; },
     folderName() { return files.length ? '已选择的文件夹' : ''; },
   };
   return obj;
@@ -531,6 +533,7 @@ $('text').addEventListener('scroll', () => {
 function playSentence(si) {
   const al = getAlign(current.n);
   if (al[si] == null) { toast('这一句还没有对齐时间'); return false; }
+  noteReplay(st.pos, al[si]);
   followSoon(); player.seekTo(al[si]); player.play();
   toast('▶ 第 ' + (si + 1) + ' 句', 700);
   setTimeout(poll, 80);
@@ -561,6 +564,7 @@ $('text').addEventListener('click', ev => {
 let lastWord = null;
 function showWord(pi, ti, el) {
   lastWord = { pi, ti, el };
+  { const inf = ann.paras[pi].t[ti][2]; if (inf && inf.l != null) Stats.lookup(inf.l, ann.paras[pi].t[ti][0], current.n); }
   document.querySelectorAll('.w.sel').forEach(x => x.classList.remove('sel'));
   el.classList.add('sel');
   const [text, , info = {}] = ann.paras[pi].t[ti];
@@ -674,10 +678,12 @@ $('sheet').addEventListener('click', ev => {
   if (act === 'close') closeSheet();
   if (act === 'playSent') {
     const al = getAlign(current.n);
+    noteReplay(st.pos, al[+b.dataset.s]);
     followSoon(); player.seekTo(al[+b.dataset.s]); player.play(); closeSheet();
   }
   if (act === 'toggle') { toggleLayer(b.dataset.key); renderSettings(true); }
   if (act === 'help') renderHelp();
+  if (act === 'stats') { closeSheet(); Stats.open(); }
   if (act === 'mode') setMode(b.dataset.mode, true);
   if (act === 'conj') renderConj(b.dataset.verb, b.dataset.form);
   if (act === 'aiSent') renderAiSentence(+b.dataset.s);
@@ -723,9 +729,9 @@ function renderSettings(keepScroll) {
     <span style="color:var(--ms)"><b>■</b> 阳性单数</span><span style="color:var(--fs)"><b>■</b> 阴性单数</span>
     <span style="color:var(--mp)"><b>■</b> 阳性复数</span><span style="color:var(--fp)"><b>■</b> 阴性复数</span></div></div>`;
   h += `<div class="sec"><div class="lbl">时态颜色说明</div><div class="legend">${Object.entries(TENSES).map(([k, [zh, ex]]) => `<span><i class="tb" style="background:var(--t-${k})"></i>${zh} <small style="color:var(--muted)">${ex}</small></span>`).join('')}</div></div>`;
-  h += `<div class="sec"><div class="lbl">对齐数据备份</div><div class="desc" style="font-size:13px;color:var(--muted)">导出所有已标注的时间（以及收听进度），换手机或重装前先备份；也可以把文件发给开发者打包进 app。</div>
+  h += `<div class="sec"><div class="lbl">数据备份</div><div class="desc" style="font-size:13px;color:var(--muted)">导出所有已标注的时间、收听进度和学习统计，换手机或重装前先备份；也可以把文件发给开发者打包进 app。</div>
     <div class="acts"><button data-act="export">导出</button><button data-act="import">导入</button>${current ? '<button data-act="clearAlign">清除本集对齐</button>' : ''}</div></div>`;
-  h += '<div class="acts"><button data-act="help">使用帮助</button><button class="pri" data-act="close">完成</button></div>';
+  h += '<div class="acts"><button data-act="stats">📊 学习统计</button><button data-act="help">使用帮助</button><button class="pri" data-act="close">完成</button></div>';
   openSheet(h, keepScroll);
 }
 
@@ -824,6 +830,14 @@ function renderHelp() {
     '注释由程序自动生成，约九成准确；宾语指代是推测的',
     '各类标注都可以在设置里单独开关',
   ]);
+  h += sec('学习统计（列表页右上角 📊，或设置 → 学习统计）', [
+    '累计收听时长、连续打卡天数、打卡日历、147 集进度墙（点方块打开那一集）、里程碑徽章',
+    '听到的西语词：按时间轴算你实际播放过的句子，重听也计入；「西语正文」不含英文开场介绍',
+    '重听最多的句子：后退 5 / 10 秒、往回拖进度条、点前面句子的 ▶ 都算重听；点列表里的句子从那句播放',
+    '最常查的词：点开单词释义就记一次，可以导出成生词表（制表符分隔，能粘进 Excel 或导入 Anki）',
+    '最难的几集、词汇覆盖率、时态摄入量、每周查词率和倍速变化、收听时间段',
+    '锁屏和后台播放也会记录；数据只存在这台手机上，「导出」会一起备份',
+  ]);
   h += sec('备份', [
     '设置 → 导出：保存所有对齐时间和收听进度；换手机或重装前先导出',
     '设置 → 导入：恢复备份',
@@ -833,6 +847,7 @@ function renderHelp() {
 }
 $('settingsBtn').onclick = renderSettings;
 $('listSettings').onclick = renderSettings;
+$('listStats').onclick = () => Stats.open();
 
 function applyPrefs() {
   for (const l of LAYERS) document.body.classList.toggle('l-' + l.key, layerOn(l.key));
@@ -842,7 +857,7 @@ function applyPrefs() {
 
 function exportData() {
   const data = { app: 'esp_listen', version: 1, exported: new Date().toISOString(),
-                 align: store.get('align', {}), progress: store.get('progress', {}) };
+                 align: store.get('align', {}), progress: store.get('progress', {}), stats: Stats.exportData() };
   const text = JSON.stringify(data);
   const name = `esp_listen_backup_${new Date().toISOString().slice(0, 10)}.json`;
   if (native && Android.exportText) { Android.exportText(name, text); return; }
@@ -873,6 +888,7 @@ window.onImportText = text => {
     for (const [k, arr] of Object.entries(d.align || {})) { al[k] = arr; n++; }
     store.set('align', al);
     if (d.progress) store.set('progress', Object.assign(store.get('progress', {}), d.progress));
+    if (d.stats) Stats.importData(d.stats);
     toast(`已导入 ${n} 集的对齐数据`);
     closeSheet(); renderList();
     if (current) renderText(current);
@@ -993,6 +1009,11 @@ function sentenceAt(pos) {
   return best;
 }
 // 主动跳转（跳到正文、点 ▶、拖进度条、快进快退）之后，不管手指刚碰过文本、也不等播放状态更新，都把当前句滚到视野里
+// 往回跳 = 重听：记进学习统计（只算正在播放的这一集）
+function noteReplay(from, to) {
+  if (!current || !st.dur || !(current.yt && audioByYt[current.yt]) || st.name && st.name !== audioByYt[current.yt]) return;
+  Stats.replay(current.n, from, to, sentText);
+}
 let forceFollowUntil = 0;
 function followSoon() { forceFollowUntil = Date.now() + 2000; userScrollUntil = 0; }
 function highlightSentence() {
@@ -1031,6 +1052,7 @@ function showPlayer(on) {
 $('backBtn').onclick = () => showPlayer(false);
 window.appBack = () => {
   if (!$('sheet').classList.contains('hidden')) { closeSheet(); return true; }
+  if (Stats.isOpen()) { Stats.close(); return true; }
   if (document.body.classList.contains('align')) { $('alignBtn').click(); return true; }
   if (!$('playerScreen').classList.contains('hidden')) { showPlayer(false); return true; }
   return false;
@@ -1040,6 +1062,7 @@ $('play').onclick = () => { player.toggle(); setTimeout(poll, 60); };
 document.querySelectorAll('[data-skip]').forEach(b => {
   b.onclick = () => {
     const sec = +b.dataset.skip;
+    noteReplay(st.pos, st.pos + sec * 1000);
     followSoon(); player.seekBy(sec * 1000);
     toast((sec > 0 ? '+' : '') + sec + "'", 500);
     setTimeout(poll, 60);
@@ -1090,7 +1113,7 @@ function followNext(name) {
 
 const seekEl = $('seek');
 seekEl.addEventListener('input', () => { seeking = true; $('cur').textContent = fmt(seekEl.value / 1000 * st.dur); });
-seekEl.addEventListener('change', () => { followSoon(); player.seekTo(seekEl.value / 1000 * st.dur); seeking = false; setTimeout(poll, 60); });
+seekEl.addEventListener('change', () => { noteReplay(st.pos, seekEl.value / 1000 * st.dur); followSoon(); player.seekTo(seekEl.value / 1000 * st.dur); seeking = false; setTimeout(poll, 60); });
 
 function updateMini() {
   const show = current && st.dur > 0;
@@ -1120,6 +1143,7 @@ function saveProgress(done) {
   const old = prog[current.n] || {};
   prog[current.n] = { pos: Math.round(st.pos), dur: Math.round(st.dur), done: done || old.done || st.pos > st.dur - 15000 };
   store.set('progress', prog);
+  if (prog[current.n].done) Stats.markDone(current.n);
 }
 setInterval(() => {
   poll();
@@ -1192,6 +1216,26 @@ function restoreAudioIfNeeded() {
   }
   try { BUILTIN_ALIGN = await loadJSON('align.json'); } catch { BUILTIN_ALIGN = {}; }
   try { INTRO = await loadJSON('intro.json'); } catch { INTRO = {}; }
+  Stats.init({
+    study: true,
+    episodes: () => EPISODES.map(e => ({ n: e.n, title: e.title, hasAudio: !!(e.yt && audioByYt[e.yt]) })),
+    byName: name => { const m = String(name).match(/\[([A-Za-z0-9_-]{11})\]/); return m && EPISODES.find(x => x.yt === m[1]); },
+    align: n => getAlign(n),
+    intro: n => INTRO[n],
+    progress: () => store.get('progress', {}),
+    lex: () => LEX,
+    state: () => player.state(),
+    toast,
+    async open(n, si) {
+      const e = EPISODES.find(x => x.n === n); if (!e) return;
+      if (si == null) { openEpisode(e); return; }
+      const t = getAlign(n)[si];
+      if (current && current.n === n && st.dur) { showPlayer(true); playSentence(si); return; }
+      await openEpisode(e, t != null ? { startMs: t + 2000 } : {});
+      followSoon();
+    },
+  });
+  if (!LEX) loadJSON('lex.json').then(x => { LEX = LEX || x; }).catch(() => {});
   refreshAudio();
   const s = player.state();
   if (native && s && s.name) {

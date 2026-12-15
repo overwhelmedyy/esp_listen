@@ -244,6 +244,7 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface fun lastSession(): String = AudioEngine.lastSession()
+        @JavascriptInterface fun drainListen(): String = AudioEngine.drainListen()
 
         @JavascriptInterface fun play() = AudioEngine.play()
         @JavascriptInterface fun pause() = AudioEngine.pause()
